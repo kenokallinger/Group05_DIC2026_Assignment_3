@@ -8,8 +8,8 @@ from nltk.stem import WordNetLemmatizer
 import nltk
 nltk.data.path.append(os.path.join(os.path.dirname(__file__), 'nltk_data'))
 
-endpoint = None
-if os.environ.get("STAGE") == "local":
+endpoint = os.environ.get("MINISTACK_ENDPOINT")
+if not endpoint and os.environ.get("STAGE") == "local":
     endpoint = "http://localhost:4566"
 
 s3 = boto3.client("s3", endpoint_url=endpoint)
@@ -20,9 +20,11 @@ stop_words = set(stopwords.words("english"))
 lemmatizer = WordNetLemmatizer()
 
 def get_param(name):
+    """Read bucket/table names from SSM instead of hardcoding resources."""
     return ssm.get_parameter(Name=name)["Parameter"]["Value"]
 
 def preprocess_text(text):
+    """Normalize raw review text into lowercase, lemmatized content tokens."""
     if not text:
         return []
     text = text.lower()
@@ -50,6 +52,7 @@ def iter_s3_records(event):
     return []
 
 def handler(event, context):
+    """Process S3 review uploads and write normalized review items to DynamoDB."""
     bucket = get_param("/dic/reviews/bucket")
     table_name = get_param("/dic/reviews/table")
     table = dynamodb.Table(table_name)

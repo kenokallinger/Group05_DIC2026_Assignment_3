@@ -3,8 +3,8 @@ import os
 import boto3
 from profanityfilter import ProfanityFilter
 
-endpoint = None
-if os.environ.get("STAGE") == "local":
+endpoint = os.environ.get("MINISTACK_ENDPOINT")
+if not endpoint and os.environ.get("STAGE") == "local":
     endpoint = "http://localhost:4566"
 
 dynamodb = boto3.resource("dynamodb", endpoint_url=endpoint)
@@ -13,6 +13,7 @@ ssm = boto3.client("ssm", endpoint_url=endpoint)
 pf = ProfanityFilter()
 
 def get_param(name):
+    """Read DynamoDB table names from SSM Parameter Store."""
     return ssm.get_parameter(Name=name)["Parameter"]["Value"]
 
 def get_bad_words(text):
@@ -31,6 +32,14 @@ def get_bad_words(text):
     return bad
 
 def handler(event, context):
+    """Check processed review text for profanity and update review/customer state.
+
+    Trigger: DynamoDB stream INSERT from the reviews table.
+    Reads: normalized tokens produced from `summary` and `reviewText`.
+    Writes: profanity result to the reviews table and an atomic impolite-review
+    counter to the customers table. A reviewer is banned after more than three
+    impolite reviews.
+    """
     reviews_table_name = get_param("/dic/reviews/table")
     customers_table_name = get_param("/dic/customers/table")
     reviews_table = dynamodb.Table(reviews_table_name)
@@ -53,9 +62,22 @@ def handler(event, context):
         # Update Reviews table
         reviews_table.update_item(
             Key={"reviewId": review_id},
-            UpdateExpression="SET profanity_pass = :p, bad_words_found = :b",
-            ExpressionAttributeValues={":p": is_clean, ":b": json.dumps(bad_words)}
+            UpdateExpression="SET profanity_pass = :p, bad_words_found = :b, #st = :s",
+            ExpressionAttributeNames={"#st": "status"},
+            ExpressionAttributeValues={
+                ":p": is_clean,
+                ":b": json.dumps(bad_words),
+                ":s": "PROFANITY_CHECKED"
+            }
         )
+        current_review = reviews_table.get_item(Key={"reviewId": review_id}).get("Item", {})
+        if "sentiment_label" in current_review:
+            reviews_table.update_item(
+                Key={"reviewId": review_id},
+                UpdateExpression="SET #st = :s",
+                ExpressionAttributeNames={"#st": "status"},
+                ExpressionAttributeValues={":s": "COMPLETE"}
+            )
 
         if not is_clean:
             # atomic increment using ADD

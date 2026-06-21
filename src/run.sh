@@ -59,8 +59,17 @@ ${AWS} lambda create-function \
   --zip-file fileb://lambdas/preprocess/lambda.zip \
   --handler handler.handler \
   --role arn:aws:iam::000000000000:role/lambda-role \
-  --environment Variables="{NLTK_DATA=./nltk_data}" \
+  --environment Variables="{NLTK_DATA=./nltk_data,STAGE=local,MINISTACK_ENDPOINT=${MINISTACK_ENDPOINT}}" \
   || true
+${AWS} lambda update-function-code \
+  --function-name preprocess \
+  --zip-file fileb://lambdas/preprocess/lambda.zip \
+  >/dev/null
+${AWS} lambda update-function-configuration \
+  --function-name preprocess \
+  --timeout 30 \
+  --environment Variables="{NLTK_DATA=./nltk_data,STAGE=local,MINISTACK_ENDPOINT=${MINISTACK_ENDPOINT}}" \
+  >/dev/null
 
 echo "==> Deploying profanity-check Lambda"
 (
@@ -79,6 +88,15 @@ ${AWS} lambda create-function \
   --handler handler.handler \
   --role arn:aws:iam::000000000000:role/lambda-role \
   || true
+${AWS} lambda update-function-code \
+  --function-name profanity-check \
+  --zip-file fileb://lambdas/profanity-check/lambda.zip \
+  >/dev/null
+${AWS} lambda update-function-configuration \
+  --function-name profanity-check \
+  --timeout 10 \
+  --environment Variables="{STAGE=local,MINISTACK_ENDPOINT=${MINISTACK_ENDPOINT}}" \
+  >/dev/null
 
 echo "==> Deploying sentiment-analysis Lambda"
 (
@@ -99,8 +117,17 @@ ${AWS} lambda create-function \
   --zip-file fileb://lambdas/sentiment-analysis/lambda.zip \
   --handler handler.handler \
   --role arn:aws:iam::000000000000:role/lambda-role \
-  --environment Variables="{NLTK_DATA=./nltk_data}" \
+  --environment Variables="{NLTK_DATA=./nltk_data,STAGE=local,MINISTACK_ENDPOINT=${MINISTACK_ENDPOINT}}" \
   || true
+${AWS} lambda update-function-code \
+  --function-name sentiment-analysis \
+  --zip-file fileb://lambdas/sentiment-analysis/lambda.zip \
+  >/dev/null
+${AWS} lambda update-function-configuration \
+  --function-name sentiment-analysis \
+  --timeout 10 \
+  --environment Variables="{NLTK_DATA=./nltk_data,STAGE=local,MINISTACK_ENDPOINT=${MINISTACK_ENDPOINT}}" \
+  >/dev/null
 
 echo "==> Setting up S3 trigger for preprocess"
 PREPROCESS_ARN=$(${AWS} lambda get-function --function-name preprocess --query Configuration.FunctionArn --output text)
